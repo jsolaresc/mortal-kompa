@@ -1,0 +1,87 @@
+#!/bin/bash
+# =====================================================================
+# Instala (o actualiza) Mortal Kompa en RetroPie, en el menú PORTS.
+#
+# Por SSH o desde la consola de la Raspberry (F4 en EmulationStation):
+#   curl -fsSL https://raw.githubusercontent.com/jsolaresc/mortal-kompa/retropie/retropie/install.sh | bash
+# Sin internet: copiar el paquete a la Raspberry, descomprimirlo y correr
+#   bash retropie/install.sh
+# Para sacarlo:  bash /opt/retropie/ports/mortal-kompa/retropie/install.sh --desinstalar
+# =====================================================================
+main() {
+set -euo pipefail
+REPO="${MK_REPO:-jsolaresc/mortal-kompa}"; RAMA="${MK_RAMA:-retropie}"
+RP="${MK_RETROPIE:-/opt/retropie}"; DEST="$RP/ports/mortal-kompa"; CONF="$RP/configs/ports/mortal-kompa"
+fallo() { echo; echo "ERROR: $*" >&2; exit 1; }
+
+[ "$(id -u)" != 0 ] || [ -n "${MK_PRUEBA:-}" ] || fallo "corrélo con tu usuario normal (pi), sin sudo."
+[ -d "$RP/supplementary/runcommand" ] || fallo "no encuentro RetroPie en $RP."
+PORTS="$HOME/RetroPie/roms/ports"; LANZADOR="$PORTS/Mortal Kompa.sh"
+
+if [ "${1:-}" = "--desinstalar" ]; then
+  sudo rm -rf "$DEST"; rm -f "$LANZADOR"; echo "Mortal Kompa desinstalado (tus opciones quedaron en $CONF)."; exit 0
+fi
+
+case "$(dpkg --print-architecture)" in
+  armhf) BIN=mortal-kompa-armhf ;;
+  arm64) BIN=mortal-kompa-arm64 ;;
+  *) fallo "este paquete es para Raspberry Pi 2, 3, 4 o 5 (este equipo es $(uname -m))." ;;
+esac
+grep -qE 'neon|asimd' /proc/cpuinfo || [ -n "${MK_PRUEBA:-}" ] || fallo "el procesador no alcanza (hace falta una Raspberry Pi 2 o más nueva)."
+
+# ¿el paquete ya está descomprimido al lado de este script?
+AQUI="$(cd "$(dirname "${BASH_SOURCE[0]:-.}")/.." 2>/dev/null && pwd || true)"
+TMP=""; trap '[ -z "$TMP" ] || rm -rf "$TMP"' EXIT
+if [ -f "$AQUI/web/js/main.js" ] && [ -f "$AQUI/retropie/shim.js" ] && [ "$AQUI" != "$DEST" ]; then
+  ORIGEN="$AQUI"
+else
+  LIBRE=$(df -Pm "$HOME" | awk 'NR==2{print $4}')
+  [ "$LIBRE" -gt 400 ] || fallo "hacen falta 400 MB libres en la tarjeta y hay $LIBRE."
+  echo "== Bajando el juego (unos 150 MB, puede tardar unos minutos) =="
+  TMP="$(mktemp -d "$HOME/.mortal-kompa.XXXXXX")"; ORIGEN="$TMP"
+  curl -fL --retry 3 "https://codeload.github.com/$REPO/tar.gz/refs/heads/$RAMA" | tar xz -C "$TMP" --strip-components=1 --wildcards '*/web/*' '*/retropie/*' \
+    || fallo "no se pudo bajar. Revisá la conexión y volvé a probar."
+fi
+[ -f "$ORIGEN/retropie/bin/$BIN" ] || fallo "falta el programa en el paquete."
+
+echo "== Instalando en $DEST =="
+sudo rm -rf "$DEST.nuevo"
+sudo mkdir -p "$DEST.nuevo/retropie" "$CONF"
+sudo cp -r "$ORIGEN/web" "$DEST.nuevo/"
+sudo cp -r "$ORIGEN/retropie/overlay" "$ORIGEN/retropie/shim.js" "$ORIGEN/retropie/install.sh" "$DEST.nuevo/retropie/"
+sudo cp "$ORIGEN/retropie/bin/$BIN" "$DEST.nuevo/mortal-kompa"
+sudo chmod 755 "$DEST.nuevo/mortal-kompa"
+ldd "$DEST.nuevo/mortal-kompa" | grep -q "not found" && { echo "== Instalando SDL2 =="; sudo apt-get install -y libsdl2-2.0-0; }
+sudo rm -rf "$DEST"; sudo mv "$DEST.nuevo" "$DEST"
+sudo chown -R "$(id -un):$(id -gn)" "$CONF"
+
+cat > "$CONF/emulators.cfg" <<EOF
+mortal-kompa = "env MK_CONFIG=$CONF $DEST/mortal-kompa $DEST"
+default = "mortal-kompa"
+EOF
+mkdir -p "$PORTS"
+cat > "$LANZADOR" <<EOF
+#!/bin/bash
+"$RP/supplementary/runcommand/runcommand.sh" 0 _PORT_ "mortal-kompa" ""
+EOF
+chmod +x "$LANZADOR"
+
+# PORTS solo aparece en EmulationStation si el sistema está en la lista
+for ES in "$HOME/.emulationstation/es_systems.cfg" "${MK_ES:-/etc/emulationstation/es_systems.cfg}"; do
+  [ -f "$ES" ] || continue
+  grep -q "<name>ports</name>" "$ES" && continue
+  sudo cp "$ES" "$ES.antes-de-mortal-kompa"
+  sudo sed -i "s#</systemList>#  <system>\n    <name>ports</name>\n    <fullname>Ports</fullname>\n    <path>$PORTS</path>\n    <extension>.sh .SH</extension>\n    <command>bash %ROM%</command>\n    <platform>pc</platform>\n    <theme>ports</theme>\n  </system>\n</systemList>#" "$ES"
+done
+
+if command -v vcgencmd >/dev/null; then
+  GPU=$(vcgencmd get_mem gpu 2>/dev/null | tr -dc 0-9 || true)
+  if [ -z "$(ls /dev/dri/card* 2>/dev/null)" ] && [ -n "$GPU" ] && [ "$GPU" -lt 192 ]; then
+    echo; echo "AVISO: la placa de video tiene solo $GPU MB. Poné 256 en: sudo raspi-config > Performance Options > GPU Memory"
+  fi
+fi
+echo
+echo "¡Listo! Reiniciá EmulationStation (Start > Quit > Restart EmulationStation)"
+echo "y buscá Mortal Kompa en PORTS. Para salir del juego: Select + Start."
+}
+main "$@"

@@ -10,7 +10,10 @@
 export const BRIDGE = typeof window !== "undefined" ? window.MKAndroid || null : null;
 export const IS_APP = !!BRIDGE;
 // versión para Google TV (otro APK, misma web adentro)
-export const IS_TV = !!(BRIDGE && BRIDGE.flavor && BRIDGE.flavor() === "tv");
+// versión para RetroPie / Raspberry Pi (carpeta retropie/): se comporta como
+// la de la tele, pero sin online (no hay WebRTC) ni "Actualizar" (es un APK)
+export const IS_PI = !!(BRIDGE && BRIDGE.flavor && BRIDGE.flavor() === "pi");
+export const IS_TV = IS_PI || !!(BRIDGE && BRIDGE.flavor && BRIDGE.flavor() === "tv");
 
 // Dirección pública del juego (para los links de invitación: desde la app
 // tienen que apuntar a la página, no a los archivos internos del APK)

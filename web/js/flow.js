@@ -7,12 +7,12 @@ import * as C from "./config.js";
 import { COLORS } from "./config.js";
 import * as UI from "./ui.js";
 import { audio } from "./audio.js";
-import { DB, loadCharacterFrames, randomStage, secretStage } from "./assets.js";
+import { DB, loadCharacterFrames } from "./assets.js";
 import { CPUInput, ok, escJustPressed } from "./input.js";
 import { Stage } from "./stage.js";
 import { Match } from "./match.js";
 import { ListMenu, DifficultyScene, OptionsScene, TournamentSizeScene, playMenuMusic, checkUpdate } from "./scenes/menus.js";
-import { IS_TV } from "./platform.js";
+import { IS_TV, IS_PI } from "./platform.js";
 import { CharSelectScene, StageSelectScene } from "./scenes/select.js";
 import { startTower } from "./scenes/tower.js";
 import { startLocalTournament } from "./scenes/tournament.js";
@@ -29,7 +29,7 @@ export function mainMenu(app, index = 0) {
       { label: "Multijugador", action: () => multiplayerMenu(app) },
       { label: "Opciones", action: () => app.setScene(new OptionsScene(app, { onBack: () => mainMenu(app, 2) })) },
       ...(IS_TV ? [
-        { label: "Actualizar", action: () => checkUpdate(app) },
+        ...(IS_PI ? [] : [{ label: "Actualizar", action: () => checkUpdate(app) }]),
         { label: "Cerrar", action: () => { audio.suspendAll(); if (window.MKAndroid) window.MKAndroid.exit(); } },
       ] : []),
     ],
@@ -48,6 +48,7 @@ export function onePlayerMenu(app, index = 0) {
 }
 
 export function multiplayerMenu(app, index = 0) {
+  if (IS_PI) { localMenu(app); return; }   // en la Raspberry no hay online
   app.setScene(new ListMenu(app, {
     title: "MULTIJUGADOR", index,
     onBack: () => mainMenu(app, 1),
@@ -61,8 +62,8 @@ export function multiplayerMenu(app, index = 0) {
 // mismo equipo (teclado / joysticks / un celular)
 export function localMenu(app, index = 0) {
   app.setScene(new ListMenu(app, {
-    title: "LOCAL", index,
-    onBack: () => multiplayerMenu(app, 0),
+    title: IS_PI ? "MULTIJUGADOR" : "LOCAL", index,
+    onBack: () => (IS_PI ? mainMenu(app, 1) : multiplayerMenu(app, 0)),
     items: [
       { label: "2 Jugadores", action: () => startVersusLocal(app) },
       { label: "Torneo", action: () => app.setScene(new TournamentSizeScene(app, {
@@ -106,6 +107,7 @@ export async function prepareFight(app, slugs, stageDef) {
   const [f1, f2, stage] = await Promise.all([
     loadCharacterFrames(slugs[0]), loadCharacterFrames(slugs[1]), Stage.load(stageDef),
   ]);
+  if (IS_PI) await window.__mkOnlyFighters([f1, f2]);   // poca memoria de video: solo los que pelean
   return { frames: [f1, f2], stage, entries: [DB.bySlug[slugs[0]], DB.bySlug[slugs[1]]] };
 }
 
@@ -288,4 +290,3 @@ export function startCpuFight(app, level) {
   }));
 }
 
-export { randomStage, secretStage };

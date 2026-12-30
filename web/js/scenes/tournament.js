@@ -7,6 +7,7 @@
 // =====================================================================
 import * as C from "../config.js";
 import { COLORS } from "../config.js";
+import { IS_PI } from "../platform.js";
 import * as UI from "../ui.js";
 import { audio } from "../audio.js";
 import { DB, randomStage, secretStage, loadCharacterFrames } from "../assets.js";
@@ -420,7 +421,8 @@ export class TournamentVictory {
     // el campeón festejando con su animación WIN (igual que en PC)
     this.char = null;
     const ent = DB.bySlug[champion.slug];
-    if (ent) loadCharacterFrames(champion.slug).then((f) => {
+    if (ent) loadCharacterFrames(champion.slug).then(async (f) => {
+      if (IS_PI) await window.__mkOnlyFighters([f]);
       const ch = new Character(ent, f);
       ch.setState(C.S.WIN, true);
       ch.x = C.BASE_W / 2; ch.y = C.GROUND_Y; ch.facing = 1;
