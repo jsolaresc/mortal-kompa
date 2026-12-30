@@ -48,7 +48,7 @@ echo "== Instalando en $DEST =="
 sudo rm -rf "$DEST.nuevo"
 sudo mkdir -p "$DEST.nuevo/retropie" "$CONF"
 sudo cp -r "$ORIGEN/web" "$DEST.nuevo/"
-sudo cp -r "$ORIGEN/retropie/overlay" "$ORIGEN/retropie/shim.js" "$ORIGEN/retropie/install.sh" "$DEST.nuevo/retropie/"
+sudo cp -r "$ORIGEN/retropie/overlay" "$ORIGEN/retropie/shim.js" "$ORIGEN/retropie/install.sh" "$ORIGEN/retropie/portada.png" "$DEST.nuevo/retropie/"
 sudo cp "$ORIGEN/retropie/bin/$BIN" "$DEST.nuevo/mortal-kompa"
 sudo chmod 755 "$DEST.nuevo/mortal-kompa"
 ldd "$DEST.nuevo/mortal-kompa" | grep -q "not found" && { echo "== Instalando SDL2 =="; sudo apt-get install -y libsdl2-2.0-0; }
@@ -65,6 +65,29 @@ cat > "$LANZADOR" <<EOF
 "$RP/supplementary/runcommand/runcommand.sh" 0 _PORT_ "mortal-kompa" ""
 EOF
 chmod +x "$LANZADOR"
+
+# Portada y descripción en la lista de PORTS (se respetan los demás juegos)
+GL="$PORTS/gamelist.xml"; [ -f "$GL" ] || GL="$HOME/.emulationstation/gamelists/ports/gamelist.xml"
+mkdir -p "$(dirname "$GL")"
+python3 - "$GL" "$DEST/retropie/portada.png" <<'PY' || echo "AVISO: no pude poner la portada en PORTS (el juego funciona igual)."
+import os, shutil, sys
+import xml.etree.ElementTree as ET
+gl, img = sys.argv[1:]
+root = ET.Element("gameList")
+if os.path.exists(gl) and os.path.getsize(gl):
+    root = ET.parse(gl).getroot()
+    shutil.copy2(gl, gl + ".antes-de-mortal-kompa")
+g = next((x for x in root.findall("game") if os.path.basename(x.findtext("path") or "") == "Mortal Kompa.sh"), None)
+if g is None:
+    g = ET.SubElement(root, "game")
+for k, v in (("path", "./Mortal Kompa.sh"), ("name", "Mortal Kompa"), ("desc", "Juego de pelea entre amigos y familia. Torre de Batalla, pelea contra la CPU, 2 jugadores y torneo."), ("image", img), ("genre", "Pelea"), ("players", "1-2")):
+    e = g.find(k)
+    if e is None:
+        e = ET.SubElement(g, k)
+    e.text = v
+ET.ElementTree(root).write(gl + ".tmp", encoding="utf-8", xml_declaration=True)
+os.replace(gl + ".tmp", gl)
+PY
 
 # PORTS solo aparece en EmulationStation si el sistema está en la lista
 for ES in "$HOME/.emulationstation/es_systems.cfg" "${MK_ES:-/etc/emulationstation/es_systems.cfg}"; do
