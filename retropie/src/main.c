@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <errno.h>
 #include <signal.h>
+#include <unistd.h>
 
 static char g_base[1024], g_conf[1024];
 static JSRuntime *rt;
@@ -192,17 +193,29 @@ static int eval_file(const char *path, const char *name, int flags) {
     JS_FreeValue(cx, v); run_jobs(); return ok;
 }
 
+// Si el programa se cae, deja escrito en qué paso (sale en /dev/shm/runcommand.log)
+static const char *volatile g_paso = "inicio";
+static void on_crash(int sig) {
+    char b[160]; int n = snprintf(b, sizeof b, "ERROR: el programa se cayó (señal %d) en: %s\n", sig, g_paso);
+    if (write(2, b, n) < 0) {}
+    signal(sig, SIG_DFL); raise(sig);
+}
+
 static void mkdirs(char *p) { for (char *q = p + 1; *q; q++) if (*q == '/') { *q = 0; mkdir(p, 0755); *q = '/'; } mkdir(p, 0755); }
 
 int main(int argc, char **argv) {
+    SDL_version v; SDL_GetVersion(&v);
+    // la usa el instalador para comprobar que el programa arranca en este sistema
+    if (argc > 1 && !strcmp(argv[1], "--version")) { printf("Mortal Kompa para RetroPie, con SDL %d.%d.%d\n", v.major, v.minor, v.patch); return 0; }
+    signal(SIGSEGV, on_crash); signal(SIGBUS, on_crash); signal(SIGILL, on_crash); signal(SIGFPE, on_crash); signal(SIGABRT, on_crash);
     snprintf(g_base, sizeof g_base, "%s", argc > 1 ? argv[1] : ".");
     const char *h = getenv("HOME"), *cf = getenv("MK_CONFIG");
     if (cf) snprintf(g_conf, sizeof g_conf, "%s", cf); else snprintf(g_conf, sizeof g_conf, "%s/.config/mortal-kompa", h ? h : ".");
     mkdirs(g_conf);
     if (getenv("MK_MAX_MS")) g_max_ms = atoi(getenv("MK_MAX_MS"));
 
+    g_paso = "iniciar SDL";
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER)) { fprintf(stderr, "ERROR: SDL: %s\n", SDL_GetError()); return 1; }
-    SDL_version v; SDL_GetVersion(&v);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
@@ -212,18 +225,23 @@ int main(int argc, char **argv) {
     int w = 1280, hh = 720; Uint32 fl = SDL_WINDOW_OPENGL;
     if (getenv("MK_WINDOW")) sscanf(getenv("MK_WINDOW"), "%dx%d", &w, &hh);
     else { SDL_DisplayMode m; if (!SDL_GetDesktopDisplayMode(0, &m)) { w = m.w; hh = m.h; } fl |= SDL_WINDOW_FULLSCREEN_DESKTOP; }
+    g_paso = "abrir la pantalla";
     g_win = SDL_CreateWindow("Mortal Kompa", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, hh, fl);
+    g_paso = "iniciar OpenGL ES";
     SDL_GLContext gl = g_win ? SDL_GL_CreateContext(g_win) : NULL;
     if (!gl) { fprintf(stderr, "ERROR: no pude abrir la pantalla (%s): %s\n", SDL_GetCurrentVideoDriver(), SDL_GetError()); SDL_Quit(); return 1; }
     SDL_GL_SetSwapInterval(1);
     SDL_ShowCursor(SDL_DISABLE);
+    g_paso = "preparar el dibujo";
     char p[1200]; snprintf(p, sizeof p, "%s/web/assets/fonts/Roboto-Black.ttf", g_base);
     char p2[1200]; snprintf(p2, sizeof p2, "%s/retropie/overlay/simbolos.ttf", g_base);
     if (!gfx_init(p, p2)) { SDL_Quit(); return 1; }
     SDL_GL_GetDrawableSize(g_win, &w, &hh);
     fprintf(stderr, "Mortal Kompa: SDL %d.%d.%d, video %s, %dx%d, %s\n", v.major, v.minor, v.patch, SDL_GetCurrentVideoDriver(), w, hh, gfx_renderer());
+    g_paso = "iniciar el sonido";
     media_init(); snd_init();
 
+    g_paso = "cargar el juego";
     rt = JS_NewRuntime(); JS_SetMaxStackSize(rt, 1024 * 1024);
     JS_SetHostPromiseRejectionTracker(rt, on_reject, NULL);
     JS_SetModuleLoaderFunc(rt, NULL, load_module, NULL);
@@ -239,9 +257,11 @@ int main(int argc, char **argv) {
     snprintf(p, sizeof p, "%s/web/js/main.js", g_base);
     ok = ok && eval_file(p, "js/main.js", JS_EVAL_TYPE_MODULE);
     gfx_frame_end(); SDL_GL_SwapWindow(g_win); g_boot = 0;
+    g_paso = "abrir los joysticks";
     snprintf(p, sizeof p, "%s/retropie/overlay/gamecontrollerdb.txt", g_base);
     input_init(p);
 
+    g_paso = "el juego";
     int stats = getenv("MK_STATS") != NULL, frames = 0; double st = mk_now(), js = 0;
     while (ok && !g_quit) {
         SDL_Event e;

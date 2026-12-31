@@ -33,13 +33,16 @@ static int es_map(Pad *p, const char *guid) {
     free(x); return found;
 }
 static void open_pad(int idx) {
-    SDL_JoystickID iid = SDL_JoystickGetDeviceInstanceID(idx); int s = -1;
-    for (int i = 0; i < MAXP; i++) { if (pads[i].used && pads[i].id == iid) return; if (!pads[i].used && s < 0) s = i; }
-    if (s < 0) return;
+    // el número de joystick se saca abriéndolo: SDL_JoystickGetDeviceInstanceID no existe en la SDL 2.0.5 de RetroPie 4.3
+    SDL_Joystick *j = SDL_JoystickOpen(idx); if (!j) return;
+    SDL_JoystickID iid = SDL_JoystickInstanceID(j); int s = -1, ya = 0;
+    for (int i = 0; i < MAXP; i++) { if (pads[i].used && pads[i].id == iid) ya = 1; if (!pads[i].used && s < 0) s = i; }
+    if (ya || s < 0) { SDL_JoystickClose(j); return; }
     Pad p; memset(&p, 0, sizeof p); p.used = 1; p.last = -1; char g[40]; SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(idx), g, sizeof g); const char *how = "SDL";
     if (SDL_IsGameController(idx)) p.gc = SDL_GameControllerOpen(idx);
-    if (!p.gc) {
-        p.js = SDL_JoystickOpen(idx); if (!p.js) return; how = "EmulationStation";
+    if (p.gc) SDL_JoystickClose(j);     // lo sigue teniendo abierto el GameController
+    else {
+        p.js = j; how = "EmulationStation";
         if (!es_map(&p, g)) { // último recurso: orden más común de los controles USB genéricos
             int d[10] = { 2, 1, 3, 0, 4, 5, 6, 7, 8, 9 }; for (int i = 0; i < 10; i++) { p.es[i].type = 'b'; p.es[i].id = d[i]; p.es[i].val = 1; }
             int hv[4] = { 1, 4, 8, 2 }; if (SDL_JoystickNumHats(p.js) > 0) for (int i = 0; i < 4; i++) { p.es[12 + i].type = 'h'; p.es[12 + i].val = hv[i]; }

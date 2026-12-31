@@ -4,6 +4,7 @@
 #
 # Por SSH o desde la consola de la Raspberry (F4 en EmulationStation):
 #   curl -fsSL https://raw.githubusercontent.com/jsolaresc/mortal-kompa/retropie/retropie/install.sh | bash
+# Para actualizar solo el programa (1 MB), la misma línea terminada en:  | bash -s -- --programa
 # Sin internet: copiar el paquete a la Raspberry, descomprimirlo y correr
 #   bash retropie/install.sh
 # Para sacarlo:  bash /opt/retropie/ports/mortal-kompa/retropie/install.sh --desinstalar
@@ -29,6 +30,23 @@ case "$(dpkg --print-architecture)" in
 esac
 grep -qE 'neon|asimd' /proc/cpuinfo || [ -n "${MK_PRUEBA:-}" ] || fallo "el procesador no alcanza (hace falta una Raspberry Pi 2 o más nueva)."
 
+# comprueba que el programa arranque en este sistema (sin abrir la pantalla)
+arranca() {
+  [ -z "${MK_PRUEBA:-}" ] || return 0
+  SALIDA="$("$1" --version 2>&1)" && echo "$SALIDA"
+}
+SISTEMA="$(. /etc/os-release; echo "$PRETTY_NAME")"
+
+# Arreglo rápido: baja solo el programa (1 MB) y deja el resto como está
+if [ "${1:-}" = "--programa" ]; then
+  [ -f "$DEST/web/js/main.js" ] || fallo "el juego no está instalado: corré el instalador sin --programa."
+  sudo curl -fL --retry 3 "https://raw.githubusercontent.com/$REPO/$RAMA/retropie/bin/$BIN" -o "$DEST/mortal-kompa.nuevo" || fallo "no se pudo bajar. Revisá la conexión y volvé a probar."
+  sudo chmod 755 "$DEST/mortal-kompa.nuevo"
+  arranca "$DEST/mortal-kompa.nuevo" || { sudo rm -f "$DEST/mortal-kompa.nuevo"; fallo "el programa no arranca en este sistema ($SISTEMA): $SALIDA"; }
+  sudo mv "$DEST/mortal-kompa.nuevo" "$DEST/mortal-kompa"
+  echo "¡Listo! Ya podés abrir Mortal Kompa desde PORTS."; exit 0
+fi
+
 # ¿el paquete ya está descomprimido al lado de este script?
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]:-.}")/.." 2>/dev/null && pwd || true)"
 TMP=""; trap '[ -z "$TMP" ] || rm -rf "$TMP"' EXIT
@@ -52,6 +70,8 @@ sudo cp -r "$ORIGEN/retropie/overlay" "$ORIGEN/retropie/shim.js" "$ORIGEN/retrop
 sudo cp "$ORIGEN/retropie/bin/$BIN" "$DEST.nuevo/mortal-kompa"
 sudo chmod 755 "$DEST.nuevo/mortal-kompa"
 ldd "$DEST.nuevo/mortal-kompa" | grep -q "not found" && { echo "== Instalando SDL2 =="; sudo apt-get install -y libsdl2-2.0-0; }
+# si no arranca, se deja la versión que ya estaba
+arranca "$DEST.nuevo/mortal-kompa" || { sudo rm -rf "$DEST.nuevo"; fallo "el programa no arranca en este sistema ($SISTEMA): $SALIDA"; }
 sudo rm -rf "$DEST"; sudo mv "$DEST.nuevo" "$DEST"
 sudo chown -R "$(id -un):$(id -gn)" "$CONF"
 

@@ -8,6 +8,9 @@ la Raspberry (SDL2 + OpenGL ES 2). Aparece en **PORTS**.
 
     curl -fsSL https://raw.githubusercontent.com/jsolaresc/mortal-kompa/retropie/retropie/install.sh | bash
 
+Para cambiar solo el programa (1 MB) sin bajar todo de nuevo, la misma línea terminada en `| bash -s -- --programa`.
+Funciona desde Raspbian Jessie (RetroPie 4.3, SDL 2.0.5). Si el juego se cae, `/dev/shm/runcommand.log` dice en qué paso.
+
 Después, en EmulationStation: Start > Quit > Restart EmulationStation.
 Sin internet: descomprimir el paquete en la Raspberry y correr `bash retropie/install.sh`.
 

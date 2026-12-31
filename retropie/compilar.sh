@@ -2,7 +2,7 @@
 # Compila el programa para la Raspberry Pi desde cualquier PC con Linux, con zig
 # como compilador cruzado (pip install ziglang). No hace falta correrlo en la Pi:
 # los programas ya compilados están en retropie/bin/.
-#   armhf   RetroPie normal (32 bits, glibc 2.28 = Raspbian Buster en adelante)
+#   armhf   RetroPie normal (32 bits, glibc 2.19 = Raspbian Jessie en adelante)
 #   arm64   sistemas de 64 bits
 # Requiere en $DEPS:  quickjs/ (quickjs-ng 0.11.0)  y  SDL/ (SDL 2.0.10, solo los .h)
 set -e
@@ -23,9 +23,11 @@ build() { # nombre, target de zig, cpu
   for f in cutils dtoa libregexp libunicode quickjs; do $ZIG cc $Q -c "$DEPS/quickjs/$f.c" -o "$o/$f.o" & done
   for f in main gfx media input; do $ZIG cc $( [ $f = gfx ] || [ $f = media ] && echo "$F" || echo "$Q" ) -c src/$f.c -o "$o/$f.o" & done
   local r=0; for j in $(jobs -p); do wait $j || r=1; done; [ $r = 0 ]
-  $ZIG cc -target $2 -mcpu=$3 -s "$o"/*.o "$o/libSDL2.so" -lm -lpthread -ldl -o "bin/mortal-kompa-$1"
+  # -z lazy: con BIND_NOW (lo normal en zig) el cargador de Raspbian Jessie (glibc 2.19)
+  # se cae antes de empezar, porque da por hecho que .rel.dyn y .rel.plt están pegadas
+  $ZIG cc -target $2 -mcpu=$3 -s -Wl,-z,lazy "$o"/*.o "$o/libSDL2.so" -lm -lpthread -ldl -o "bin/mortal-kompa-$1"
 }
 mkdir -p bin
-build armhf arm-linux-gnueabihf.2.28 cortex_a7
+build armhf arm-linux-gnueabihf.2.19 cortex_a7
 build arm64 aarch64-linux-gnu.2.28 cortex_a53
 ls -la bin
